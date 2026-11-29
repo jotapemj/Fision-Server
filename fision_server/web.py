@@ -18,10 +18,10 @@ import zipfile
 import urllib.request
 from pathlib import Path
 
-WEB_VERSION = "0.33.0"
+WEB_VERSION = "0.34.0"
 WEB_URL = ("https://github.com/jotapemj/Fision-AppWeb/releases/download/"
            f"v{WEB_VERSION}/fision-web.zip")
-WEB_SHA256 = "680ce9cffecf8b9611cfd3bcc8a8579a5fb09d10486c9842b40638b2c3960d2f"
+WEB_SHA256 = "781c73f5b3684099d095417a7cc937e7c9c4ba67f8c80091fa2b3bffceb86290"
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "webapp"
 _MARKER = ".fision-web.json"
