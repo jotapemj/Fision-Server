@@ -298,7 +298,8 @@ def user_library(name: str, admin: str = Depends(admin_user)):
 
 # Orden de presentacion de las pistas; las desconocidas van al final
 _STEM_ORDER = ["vocals", "vocals2", "instrumental", "drums", "kick", "snare", "toms",
-               "hh", "ride", "crash", "perc", "bass", "guitar", "piano", "winds", "other"]
+               "hh", "ride", "crash", "perc", "bass", "guitar", "piano", "trombone", "winds",
+               "other"]
 
 
 def _duration(lib, h):

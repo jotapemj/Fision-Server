@@ -38,6 +38,9 @@ def fetch_separator():
                   log_level=logging.WARNING)
     for m in sep.ALL_MODELS:
         print(f"   {m}")
+        if m in sep.CUSTOM_MODELS:      # propios: Hugging Face + sha256
+            sep.fetch_custom(m)
+            continue
         _, _, _, path, yaml_cfg = s.download_model_files(m)
         # Sin yaml (p. ej. el .pth de vientos) load_model busca los parametros
         # por hash en mdx/vr_model_data.json, que tambien se bajan de la red

@@ -440,7 +440,7 @@ Keys of `sep`:
 | `mode` | `classic`, `personalized` | `personalized` | `classic`: fixed set of stems. `personalized`: the stems chosen in `stems`. |
 | `preset` | `2stem` | - | `classic` only. `2stem` gives `vocals` and `instrumental`; anything else gives `vocals`, `bass`, `drums` and `other`. |
 | `vocals` | `single`, `split` | `single` | `split` separates lead vocals (`vocals.flac`) from backing vocals (`vocals2.flac`). |
-| `stems.<name>.enabled` | `true`, `false` | `false` | `personalized` only. `<name>` is `bass`, `drums`, `guitar`, `piano` or `brass` (saved as `winds.flac`). |
+| `stems.<name>.enabled` | `true`, `false` | `false` | `personalized` only. `<name>` is `bass`, `drums`, `guitar`, `piano`, `trombone` or `brass` (saved as `winds.flac`). With both `trombone` and `brass`, the trombone is taken first and `winds.flac` holds the other wind instruments. |
 | `stems.drums.variant` | `full`, `split` | `full` | `split` divides the drums into `kick`, `snare`, `toms`, `hh`, `ride`, `crash` and `perc`. |
 
 In `personalized` mode, whatever the chosen stems leave out is saved as

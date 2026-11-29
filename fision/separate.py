@@ -20,6 +20,7 @@ Contrato del config (lo genera el orquestador):
         "bass":  {"enabled":bool},
         "drums": {"enabled":bool,"variant":"full"|"split"},
         "piano": {"enabled":bool},
+        "trombone": {"enabled":bool},
         "brass": {"enabled":bool}}}
 
 Reglas del flujo (acordadas):
@@ -28,6 +29,9 @@ Reglas del flujo (acordadas):
   - ft (htdemucs_ft) da bass/drums buenos. 6s (htdemucs_6s) da guitar/piano.
   - other = instrumental - (stems extraidos)   [por RESTA, dominio temporal]
   - drums split: MDX23C-DrumSep -> 6 piezas; perc = drums - suma(6 piezas).
+  - trombon sobre el instrumental (como ft/6s) -> trombone.flac, entra en la
+    resta del other. Los vientos van despues sobre ese other: winds es
+    "vientos sin trombon" y lo que se le escape al trombon cae en winds.
   - vientos al FINAL: 17_HP-Wind sobre other -> winds.flac + other (No_Woodwinds).
 """
 
@@ -37,6 +41,8 @@ import glob
 import json
 import shutil
 import time
+import hashlib
+import urllib.request
 
 import numpy as np
 import soundfile as sf
@@ -50,7 +56,22 @@ HTDEMUCS_FT     = "htdemucs_ft.yaml"                         # bass/drums/other 
 HTDEMUCS_6S     = "htdemucs_6s.yaml"                         # guitar/piano
 DRUMSEP         = "MDX23C-DrumSep-aufr33-jarredou.ckpt"      # kick/snare/toms/hh/ride/crash
 WINDS           = "17_HP-Wind_Inst-UVR.pth"                  # vientos / metales
-ALL_MODELS = (ROFORMER_VOCALS, KARAOKE, HTDEMUCS_FT, HTDEMUCS_6S, DRUMSEP, WINDS)
+TROMBONE        = "bs_roformer_trombone_viperx_v1.ckpt"      # trombon (propio, MIT)
+TROMBONE_YAML   = "bs_roformer_trombone_viperx_v1.yaml"
+ALL_MODELS = (ROFORMER_VOCALS, KARAOKE, HTDEMUCS_FT, HTDEMUCS_6S, DRUMSEP, WINDS,
+              TROMBONE)
+
+# Modelos fuera de la lista de audio-separator: se bajan de Hugging Face fijados
+# a un commit y se comprueban por SHA-256. modelo -> su yaml.
+CUSTOM_MODELS = {TROMBONE: TROMBONE_YAML}
+_TROMBONE_URL = ("https://huggingface.co/Jotapemj/bs-roformer-trombone/resolve/"
+                 "b4e69ace31d85a9837cba1d20081d97d2d8dc8e6/")
+CUSTOM_FILES = {
+    TROMBONE: (_TROMBONE_URL + TROMBONE,
+               "cdd79dcf44f9ce4bfb6c7c56fb48b71fa72d6cc2a3689c7f3c1aceff392f197d"),
+    TROMBONE_YAML: (_TROMBONE_URL + TROMBONE_YAML,
+                    "38804eab759bc8926fc02657b7cf7927d1546baeabf18cdcb4c8187fc33f7939"),
+}
 
 
 def model_dir():
@@ -62,6 +83,54 @@ def model_dir():
                else "~/.cache/audio-separator-models")
     return os.path.expanduser(
         os.environ.get("FISION_SEP_MODEL_DIR", "").strip() or default)
+
+def fetch_custom(model):
+    """Baja un modelo propio y su yaml si faltan. .part + sha256 + rename:
+    un corte de red nunca deja un fichero a medias con el nombre bueno.
+    Devuelve True si bajo algo."""
+    folder = model_dir()
+    os.makedirs(folder, exist_ok=True)
+    got = False
+    for name in (model, CUSTOM_MODELS[model]):
+        dst = os.path.join(folder, name)
+        if os.path.isfile(dst):
+            continue
+        url, sha = CUSTOM_FILES[name]
+        tmp = dst + ".part"
+        print(f"[download] {name}")
+        h = hashlib.sha256()
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as f:
+                for chunk in iter(lambda: r.read(1 << 20), b""):
+                    h.update(chunk)
+                    f.write(chunk)
+            if h.hexdigest() != sha:
+                raise RuntimeError(f"{name}: SHA-256 mismatch")
+            os.replace(tmp, dst)
+        finally:
+            _safe_remove(tmp)
+        got = True
+    return got
+
+
+def _with_custom_models(sep):
+    """audio-separator 0.44.3 solo carga modelos de su lista. Para los propios
+    le damos la ruta local y el yaml (MDXC; 'roformer' en el nombre del yaml
+    lo marca como RoFormer). El resto sigue por su camino."""
+    original = sep.download_model_files
+
+    def download_model_files(model_filename):
+        if model_filename not in CUSTOM_MODELS:
+            return original(model_filename)
+        fetch_custom(model_filename)
+        folder = sep.model_file_dir
+        return (model_filename, "MDXC", model_filename,
+                os.path.join(folder, model_filename),
+                os.path.join(folder, CUSTOM_MODELS[model_filename]))
+
+    sep.download_model_files = download_model_files
+    return sep
+
 
 DRUM_PIECES = ["(kick)", "(snare)", "(toms)", "(hh)", "(ride)", "(crash)"]
 SILENCE_THRESHOLD = 1e-4   # por debajo de esto consideramos "silencio" -> se tira
@@ -215,7 +284,7 @@ def build_separator(output_dir):
           f"demucs_shifts={demucs_shifts} demucs_overlap={demucs_overlap} "
           f"model_dir={models}")
 
-    return Separator(
+    return _with_custom_models(Separator(
         output_dir=output_dir,
         model_file_dir=models,
         output_format="FLAC",
@@ -232,7 +301,7 @@ def build_separator(output_dir):
             "overlap": demucs_overlap,
             "segments_enabled": True,
         },
-    )
+    ))
 
 
 # -------------------------------------------------------------- PIPELINE ------
@@ -324,7 +393,18 @@ def run(input_file, output_dir, cfg):
         for kw in ("(Bass)", "(Drums)", "(Other)", "(Vocals)"):
             remove_by_keyword(output_dir, kw)
 
-    any_extra = need_ft or need_6s or want("brass")
+    # ---- trombon: sobre el instrumental, como ft/6s (JP lo oye mejor que sobre
+    # el other de las restas) -----------------------------------------------
+    if want("trombone"):
+        print("[trombone] BS-RoFormer trombone on the instrumental")
+        sep.load_model(HTDEMUCS_FT)      # mismo parche que el karaoke: MDXC tras MDXC
+        time.sleep(2)
+        sep.load_model(model_filename=TROMBONE)
+        sep.separate(instrumental)
+        kept.append(rename_and_clean(output_dir, "(trombone)", "trombone.flac"))
+        remove_by_keyword(output_dir, "(other)")   # el other sale por resta
+
+    any_extra = need_ft or need_6s or want("trombone") or want("brass")
 
     # ---- caso solo voces: vocals + instrumental, sin other ------------------
     if not any_extra:
@@ -368,7 +448,7 @@ def run(input_file, output_dir, cfg):
 
     # ---- limpieza: residuos silenciosos (NUNCA tocamos las voces) -----------
     for nm in ("bass.flac", "drums.flac", "guitar.flac", "piano.flac",
-               "other.flac", "perc.flac", "winds.flac",
+               "other.flac", "perc.flac", "trombone.flac", "winds.flac",
                "kick.flac", "snare.flac", "toms.flac", "hh.flac", "ride.flac", "crash.flac"):
         drop_if_silent(os.path.join(output_dir, nm))
 

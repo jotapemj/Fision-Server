@@ -208,7 +208,10 @@ def check_weights(models):
         report("FAIL", "resources/metronome.wav missing")
 
     from fision import separate as sep
-    missing = [m for m in sep.ALL_MODELS if not (Path(models["separator"]) / m).is_file()]
+    missing = [m for m in sep.ALL_MODELS
+               if not (Path(models["separator"]) / m).is_file()
+               or (m in sep.CUSTOM_MODELS
+                   and not (Path(models["separator"]) / sep.CUSTOM_MODELS[m]).is_file())]
     _weights("separation", missing, len(sep.ALL_MODELS))
 
     from fision import pipeline as pipe
