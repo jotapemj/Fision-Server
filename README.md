@@ -25,7 +25,7 @@ it.
 ## What it does
 
 * **Stem separation**: vocals, lead and backing vocals, bass, drums or the
-  full kit split into pieces, guitar, piano, trombone and winds.
+  full kit split into pieces, guitar, piano, trombone, strings and winds.
 * **Beats and downbeats**, with the time signature detected.
 * **Chords** synchronized to the beat, in MusGlyphs notation.
 * **Metronomes** at half, normal and double speed.
@@ -105,9 +105,9 @@ it names the problem and the fix.
 **Stem separation** runs a fixed model chain on the GPU through
 `audio-separator`: a RoFormer splits vocals and instrumental, HTDemucs `ft`
 gives bass and drums, HTDemucs `6s` gives guitar and piano, an MDX23C drum
-separator can split the kit, a BS-RoFormer trained for trombone gives the
-trombone, and a wind model pulls the remaining brass and woodwinds from what
-is left. `other` is always derived by subtraction.
+separator can split the kit, BS-RoFormers trained for trombone and for bowed
+strings give those instruments, and a wind model pulls the remaining brass and
+woodwinds from what is left. `other` is always derived by subtraction.
 
 **Beats and downbeats** come from beat_this (ISMIR 2024), on the CPU and in
 parallel with the separation. The frame-level logits of the three published
@@ -375,6 +375,9 @@ before redistributing.
   the trombone model, fine-tuned from the viperx BS-RoFormer with
   [Music-Source-Separation-Training](https://github.com/ZFTurbo/Music-Source-Separation-Training).
   MIT.
+- [BS-RoFormer Strings](https://huggingface.co/Jotapemj/bs-roformer-strings):
+  the bowed-strings model (violin, viola, cello, double bass, sections),
+  fine-tuned the same way. MIT.
 - [beat_this](https://github.com/CPJKU/beat_this), Foscarin, Schlüter and
   Widmer (CPJKU, ISMIR 2024): beats and downbeats. MIT. Its checkpoints are
   downloaded from CPJKU on first use.

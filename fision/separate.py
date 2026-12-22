@@ -21,6 +21,7 @@ Contrato del config (lo genera el orquestador):
         "drums": {"enabled":bool,"variant":"full"|"split"},
         "piano": {"enabled":bool},
         "trombone": {"enabled":bool},
+        "strings": {"enabled":bool},
         "brass": {"enabled":bool}}}
 
 Reglas del flujo (acordadas):
@@ -29,9 +30,10 @@ Reglas del flujo (acordadas):
   - ft (htdemucs_ft) da bass/drums buenos. 6s (htdemucs_6s) da guitar/piano.
   - other = instrumental - (stems extraidos)   [por RESTA, dominio temporal]
   - drums split: MDX23C-DrumSep -> 6 piezas; perc = drums - suma(6 piezas).
-  - trombon sobre el instrumental (como ft/6s) -> trombone.flac, entra en la
-    resta del other. Los vientos van despues sobre ese other: winds es
-    "vientos sin trombon" y lo que se le escape al trombon cae en winds.
+  - especialistas propios (trombon, cuerdas) sobre el instrumental (como
+    ft/6s) -> trombone.flac / strings.flac, entran en la resta del other. Los
+    vientos van despues sobre ese other: winds es "vientos sin trombon" y lo
+    que se le escape al trombon cae en winds.
   - vientos al FINAL: 17_HP-Wind sobre other -> winds.flac + other (No_Woodwinds).
 """
 
@@ -58,20 +60,31 @@ DRUMSEP         = "MDX23C-DrumSep-aufr33-jarredou.ckpt"      # kick/snare/toms/h
 WINDS           = "17_HP-Wind_Inst-UVR.pth"                  # vientos / metales
 TROMBONE        = "bs_roformer_trombone_viperx_v1.ckpt"      # trombon (propio, MIT)
 TROMBONE_YAML   = "bs_roformer_trombone_viperx_v1.yaml"
+STRINGS         = "bs_roformer_strings_viperx_v1.ckpt"       # cuerdas frotadas (propio, MIT)
+STRINGS_YAML    = "bs_roformer_strings_viperx_v1.yaml"
 ALL_MODELS = (ROFORMER_VOCALS, KARAOKE, HTDEMUCS_FT, HTDEMUCS_6S, DRUMSEP, WINDS,
-              TROMBONE)
+              TROMBONE, STRINGS)
 
 # Modelos fuera de la lista de audio-separator: se bajan de Hugging Face fijados
 # a un commit y se comprueban por SHA-256. modelo -> su yaml.
-CUSTOM_MODELS = {TROMBONE: TROMBONE_YAML}
-_TROMBONE_URL = ("https://huggingface.co/Jotapemj/bs-roformer-trombone/resolve/"
-                 "b4e69ace31d85a9837cba1d20081d97d2d8dc8e6/")
+CUSTOM_MODELS = {TROMBONE: TROMBONE_YAML, STRINGS: STRINGS_YAML}
+_HF = "https://huggingface.co/Jotapemj/{}/resolve/{}/"
+_TROMBONE_URL = _HF.format("bs-roformer-trombone", "b4e69ace31d85a9837cba1d20081d97d2d8dc8e6")
+_STRINGS_URL = _HF.format("bs-roformer-strings", "acef3d0b4af442b269bd818c3e311f1833988843")
 CUSTOM_FILES = {
     TROMBONE: (_TROMBONE_URL + TROMBONE,
                "cdd79dcf44f9ce4bfb6c7c56fb48b71fa72d6cc2a3689c7f3c1aceff392f197d"),
     TROMBONE_YAML: (_TROMBONE_URL + TROMBONE_YAML,
                     "38804eab759bc8926fc02657b7cf7927d1546baeabf18cdcb4c8187fc33f7939"),
+    STRINGS: (_STRINGS_URL + STRINGS,
+              "9a692394a25edfd652f287a614ece5b3452d60956e7634f60664daab4be4da77"),
+    STRINGS_YAML: (_STRINGS_URL + STRINGS_YAML,
+                   "7f43e71f06f6035b1bcfebdfbe4b59a437feec8e8c8610f16dff2221092ef500"),
 }
+
+# Especialistas propios: clave del config -> modelo. Corren en este orden sobre
+# el instrumental; su stem sale como "(<clave>)" y se guarda como <clave>.flac.
+SPECIALISTS = (("trombone", TROMBONE), ("strings", STRINGS))
 
 
 def model_dir():
@@ -393,18 +406,21 @@ def run(input_file, output_dir, cfg):
         for kw in ("(Bass)", "(Drums)", "(Other)", "(Vocals)"):
             remove_by_keyword(output_dir, kw)
 
-    # ---- trombon: sobre el instrumental, como ft/6s (JP lo oye mejor que sobre
-    # el other de las restas) -----------------------------------------------
-    if want("trombone"):
-        print("[trombone] BS-RoFormer trombone on the instrumental")
+    # ---- especialistas propios: sobre el instrumental, como ft/6s (JP oye el
+    # trombon mejor asi que sobre el other de las restas) ---------------------
+    for key, model in SPECIALISTS:
+        if not want(key):
+            continue
+        print(f"[{key}] BS-RoFormer {key} on the instrumental")
         sep.load_model(HTDEMUCS_FT)      # mismo parche que el karaoke: MDXC tras MDXC
         time.sleep(2)
-        sep.load_model(model_filename=TROMBONE)
+        sep.load_model(model_filename=model)
         sep.separate(instrumental)
-        kept.append(rename_and_clean(output_dir, "(trombone)", "trombone.flac"))
+        kept.append(rename_and_clean(output_dir, f"({key})", f"{key}.flac"))
         remove_by_keyword(output_dir, "(other)")   # el other sale por resta
 
-    any_extra = need_ft or need_6s or want("trombone") or want("brass")
+    any_extra = (need_ft or need_6s or want("brass")
+                 or any(want(k) for k, _ in SPECIALISTS))
 
     # ---- caso solo voces: vocals + instrumental, sin other ------------------
     if not any_extra:
@@ -448,7 +464,7 @@ def run(input_file, output_dir, cfg):
 
     # ---- limpieza: residuos silenciosos (NUNCA tocamos las voces) -----------
     for nm in ("bass.flac", "drums.flac", "guitar.flac", "piano.flac",
-               "other.flac", "perc.flac", "trombone.flac", "winds.flac",
+               "other.flac", "perc.flac", "trombone.flac", "strings.flac", "winds.flac",
                "kick.flac", "snare.flac", "toms.flac", "hh.flac", "ride.flac", "crash.flac"):
         drop_if_silent(os.path.join(output_dir, nm))
 
